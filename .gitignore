@@ -1,0 +1,39 @@
+# Build output
+/build/
+/cmake-build-*/
+
+# CMake cache and generated files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Ninja build files
+.ninja_deps
+.ninja_log
+
+# VSCode / CLion / JetBrains
+.vscode/
+.idea/
+
+# Python virtual environments
+venv/
+.env/
+
+# Logs
+*.log
+
+# Backup files
+*~
+*.bak
+*.swp
+*.swo
+
+# Generated partitions
+partition_table/*.bin
+
+# ESP-IDF managed components
+managed_components/
+
+# Local environment files
+dependencies.lock
