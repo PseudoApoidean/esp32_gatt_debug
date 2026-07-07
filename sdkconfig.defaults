@@ -1,0 +1,8 @@
+# Target-agnostic NimBLE defaults, generated via `idf.py save-defconfig` against
+# the known-working ESP32-H2 sdkconfig and stripped of the target itself so any
+# `idf.py set-target <chip>` picks these up automatically.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_INCL_SVC_DISCOVERY=y
+CONFIG_BT_NIMBLE_EXT_ADV=y
+CONFIG_BT_NIMBLE_DYNAMIC_SERVICE=y

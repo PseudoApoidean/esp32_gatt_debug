@@ -37,3 +37,6 @@ managed_components/
 
 # Local environment files
 dependencies.lock
+
+# sdkconfig backup written by menuconfig/set-target - regenerated, not meaningful to track
+sdkconfig.old
