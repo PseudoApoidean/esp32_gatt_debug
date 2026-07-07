@@ -16,4 +16,7 @@ How to build:
  - To view serial output from the device (HINT: CTRL + T + X to close the monitor):
        idf.py monitor
 
+ - To clean build directory:
+       idf.py fullclean
+
 

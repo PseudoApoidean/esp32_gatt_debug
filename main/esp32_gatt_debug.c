@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include "esp_log.h"
 #include "nvs_flash.h"
 
@@ -9,35 +11,43 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
-#define GATT_UUID_SVC_ALERT         0x1802
-#define GATT_UUID_SVC_BATTERY       0x180F
-#define GATT_UUID_SVC_CUSTOM_TEST1  0xABCD
-#define GATT_UUID_CHR_ALERT_LVL     0x2A06
-#define GATT_UUID_CHR_BATTERY_LVL   0x2A19
-#define GATT_UUID_CHR_CUSTOM_TEST1  0x1234
+#define BLE_GATT_UUID_SVC_ALERT        0x1802
+#define BLE_GATT_UUID_SVC_BATTERY      0x180F
+#define BLE_GATT_UUID_SVC_CUSTOM_TEST1 0xABCD
+#define BLE_GATT_UUID_CHR_ALERT_LVL    0x2A06
+#define BLE_GATT_UUID_CHR_BATTERY_LVL  0x2A19
+#define BLE_GATT_UUID_CHR_CUSTOM_TEST1 0x1234
+
+/* ------------------------------
+   Advertised UUIDs
+   ------------------------------ */
+/** Number of advertised services */
+#define GATT_ADVERTISED_SVC_NUM 3
 
 // DECLARATION ------------------------
 
-void ble_app_on_sync(void);
-
-static const char *DEVICE_TAG   = "H2_TAG";
-static const char *LOG_TAG      = "H2 Gatt Debug";
-static const char *LOG_TAG_GAP  = "GAP Debug";
+static const char *DEVICE_TAG  = "H2_TAG";
+static const char *LOG_TAG     = "H2 Gatt Debug";
+static const char *LOG_TAG_GAP = "GAP Debug";
 
 // 16‑bit UUIDs
-static const ble_uuid16_t uuid_svc_alert        = BLE_UUID16_INIT(GATT_UUID_SVC_ALERT);
-static const ble_uuid16_t uuid_svc_battery      = BLE_UUID16_INIT(GATT_UUID_SVC_BATTERY);
-static const ble_uuid16_t uuid_svc_custom_test1 = BLE_UUID16_INIT(GATT_UUID_SVC_CUSTOM_TEST1);
+static const ble_uuid16_t uuid_svc_alert        = BLE_UUID16_INIT(BLE_GATT_UUID_SVC_ALERT);
+static const ble_uuid16_t uuid_svc_battery      = BLE_UUID16_INIT(BLE_GATT_UUID_SVC_BATTERY);
+static const ble_uuid16_t uuid_svc_custom_test1 = BLE_UUID16_INIT(BLE_GATT_UUID_SVC_CUSTOM_TEST1);
 
-static const ble_uuid16_t uuid_chr_alert_lvl    = BLE_UUID16_INIT(GATT_UUID_CHR_ALERT_LVL);
-static const ble_uuid16_t uuid_chr_battery_lvl  = BLE_UUID16_INIT(GATT_UUID_CHR_BATTERY_LVL);
-static const ble_uuid16_t uuid_chr_custom_test1 = BLE_UUID16_INIT(GATT_UUID_CHR_CUSTOM_TEST1);
+static const ble_uuid16_t uuid_chr_alert_lvl    = BLE_UUID16_INIT(BLE_GATT_UUID_CHR_ALERT_LVL);
+static const ble_uuid16_t uuid_chr_battery_lvl  = BLE_UUID16_INIT(BLE_GATT_UUID_CHR_BATTERY_LVL);
+static const ble_uuid16_t uuid_chr_custom_test1 = BLE_UUID16_INIT(BLE_GATT_UUID_CHR_CUSTOM_TEST1);
 
-/* Handles */
-static uint16_t gatt_value_handle;
-static uint16_t battery_level_handle;
+// Handles
+static uint16_t s_gatt_value_handle;
+static uint16_t s_battery_level_handle;
 
 static bool s_gatts_started = false;
+
+static void ble_app_init(void);
+static void ble_app_on_sync(void);
+static void ble_host_task(void *param);
 
 static int gatt_access_handler(uint16_t conn_handle,
                                uint16_t attr_handle,
@@ -56,21 +66,16 @@ static int alert_level_handler(uint16_t conn_handle,
                                struct ble_gatt_access_ctxt *ctxt,
                                void *arg);
 
-/* ------------------------------
-   Advertised UUIDs
-   ------------------------------ */
-/** Number of advertised services */
-#define GATT_ADVERTISED_SVC_NUM      3
+static int gap_event_handler(struct ble_gap_event *event, void *arg);
 
 static const ble_uuid16_t adv_uuids16[] = {
     uuid_svc_alert,
     uuid_svc_battery,
     uuid_svc_custom_test1,
 };
- 
-/* ------------------------------
-   GATT Table
-   ------------------------------ */
+
+// GATT Table
+// clang-format off
 static struct ble_gatt_chr_def alert_chrs[] = {
     {
         .uuid = &uuid_chr_alert_lvl.u,
@@ -85,7 +90,7 @@ static struct ble_gatt_chr_def battery_chrs[] = {
         .uuid = &uuid_chr_battery_lvl.u,
         .flags = BLE_GATT_CHR_F_READ,
         .access_cb = battery_read_handler,
-        .val_handle = &battery_level_handle,
+        .val_handle = &s_battery_level_handle,
     },
     { 0 }
 };
@@ -95,7 +100,7 @@ static struct ble_gatt_chr_def custom_chrs[] = {
         .uuid = &uuid_chr_custom_test1.u,
         .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
         .access_cb = gatt_access_handler,
-        .val_handle = &gatt_value_handle,
+        .val_handle = &s_gatt_value_handle,
     },
     { 0 }
 };
@@ -118,48 +123,50 @@ static const struct ble_gatt_svc_def gatt_svcs[] = {
     },
     { 0 }
 };
+// clang-format on
 
 // IMPLEMENTATION ---------------------
 
-void gatt_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
+static void gatt_register_cb(struct ble_gatt_register_ctxt *ctxt, void *arg)
 {
     switch (ctxt->op) {
     case BLE_GATT_REGISTER_OP_SVC:
-        ESP_LOGI(LOG_TAG, "Registered service 0x%04X handle=%d",
+        ESP_LOGI(LOG_TAG,
+                 "Registered service 0x%04X handle=%d",
                  ble_uuid_u16(ctxt->svc.svc_def->uuid),
                  ctxt->svc.handle);
         break;
 
     case BLE_GATT_REGISTER_OP_CHR:
-        ESP_LOGI(LOG_TAG, "Registered characteristic 0x%04X def_handle=%d val_handle=%d",
+        ESP_LOGI(LOG_TAG,
+                 "Registered characteristic 0x%04X def_handle=%d val_handle=%d",
                  ble_uuid_u16(ctxt->chr.chr_def->uuid),
                  ctxt->chr.def_handle,
                  ctxt->chr.val_handle);
         break;
+
     case BLE_GATT_REGISTER_OP_DSC:
-        ESP_LOGI(LOG_TAG, "Registered descriptor 0x%04X handle=%d",
+        ESP_LOGI(LOG_TAG,
+                 "Registered descriptor 0x%04X handle=%d",
                  ble_uuid_u16(ctxt->dsc.dsc_def->uuid),
                  ctxt->dsc.handle);
-    break;
-
+        break;
     }
 }
 
-int gatt_access_handler(uint16_t conn_handle,
-                        uint16_t attr_handle,
-                        struct ble_gatt_access_ctxt *ctxt,
-                        void *arg)
+static int gatt_access_handler(uint16_t conn_handle,
+                               uint16_t attr_handle,
+                               struct ble_gatt_access_ctxt *ctxt,
+                               void *arg)
 {
     switch (ctxt->op) {
-
     case BLE_GATT_ACCESS_OP_READ_CHR:
         ESP_LOGI(LOG_TAG, "READ request on handle %d", attr_handle);
         // os_mbuf_append(ctxt->om, "OK", 2);   // return some data
         return 0;
 
     case BLE_GATT_ACCESS_OP_WRITE_CHR:
-        ESP_LOGI(LOG_TAG, "WRITE request on handle %d, len=%d",
-                 attr_handle, ctxt->om->om_len);
+        ESP_LOGI(LOG_TAG, "WRITE request on handle %d, len=%d", attr_handle, ctxt->om->om_len);
         ESP_LOG_BUFFER_HEX(LOG_TAG, ctxt->om->om_data, ctxt->om->om_len);
         return 0;
 
@@ -168,7 +175,7 @@ int gatt_access_handler(uint16_t conn_handle,
     }
 }
 
-int alert_level_handler(uint16_t conn_handle,
+static int alert_level_handler(uint16_t conn_handle,
                                uint16_t attr_handle,
                                struct ble_gatt_access_ctxt *ctxt,
                                void *arg)
@@ -176,24 +183,24 @@ int alert_level_handler(uint16_t conn_handle,
     uint8_t level = ctxt->om->om_data[0];
 
     switch (level) {
-        case 0x00:
-            ESP_LOGI(LOG_TAG, "Alert Level: OFF");
-            break;
-        case 0x01:
-            ESP_LOGI(LOG_TAG, "Alert Level: MILD");
-            break;
-        case 0x02:
-            ESP_LOGI(LOG_TAG, "Alert Level: HIGH");
-            break;
-        default:
-            ESP_LOGI(LOG_TAG, "Alert Level: UNKNOWN (%d)", level);
-            break;
+    case 0x00:
+        ESP_LOGI(LOG_TAG, "Alert Level: OFF");
+        break;
+    case 0x01:
+        ESP_LOGI(LOG_TAG, "Alert Level: MILD");
+        break;
+    case 0x02:
+        ESP_LOGI(LOG_TAG, "Alert Level: HIGH");
+        break;
+    default:
+        ESP_LOGI(LOG_TAG, "Alert Level: UNKNOWN (%d)", level);
+        break;
     }
 
     return 0;
 }
 
-int battery_read_handler(uint16_t conn_handle,
+static int battery_read_handler(uint16_t conn_handle,
                                 uint16_t attr_handle,
                                 struct ble_gatt_access_ctxt *ctxt,
                                 void *arg)
@@ -206,10 +213,9 @@ int battery_read_handler(uint16_t conn_handle,
     return 0;
 }
 
-int gap_event_handler(struct ble_gap_event *event, void *arg)
+static int gap_event_handler(struct ble_gap_event *event, void *arg)
 {
     switch (event->type) {
-
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
             ESP_LOGI(LOG_TAG_GAP, "Connected, handle=%d", event->connect.conn_handle);
@@ -267,7 +273,7 @@ int gap_event_handler(struct ble_gap_event *event, void *arg)
     }
 }
 
-void ble_app_init(void)
+static void ble_app_init(void)
 {
     ble_svc_gap_init();
     ble_svc_gap_device_name_set(DEVICE_TAG);
@@ -288,7 +294,7 @@ void ble_app_init(void)
     }
 }
 
-void ble_app_on_sync(void)
+static void ble_app_on_sync(void)
 {
     ESP_LOGI(LOG_TAG, "SYNC callback fired — starting GATT and advertising");
 
@@ -302,18 +308,18 @@ void ble_app_on_sync(void)
     }
 
     static struct ble_gap_adv_params adv_params = {0};
-    adv_params.itvl_min = 0x20;
-    adv_params.itvl_max = 0x40;
-    adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
-    adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
+    adv_params.itvl_min                         = 0x20;
+    adv_params.itvl_max                         = 0x40;
+    adv_params.conn_mode                        = BLE_GAP_CONN_MODE_UND;
+    adv_params.disc_mode                        = BLE_GAP_DISC_MODE_GEN;
 
     static struct ble_hs_adv_fields fields = {0};
-    fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    fields.name = (uint8_t *)DEVICE_TAG;
-    fields.name_len = strlen(DEVICE_TAG);
+    fields.flags                           = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    fields.name                            = (uint8_t *)DEVICE_TAG;
+    fields.name_len                        = strlen(DEVICE_TAG);
 
-    fields.uuids16 = adv_uuids16;
-    fields.num_uuids16 = GATT_ADVERTISED_SVC_NUM;
+    fields.uuids16             = adv_uuids16;
+    fields.num_uuids16         = GATT_ADVERTISED_SVC_NUM;
     fields.uuids16_is_complete = 1;
 
     int rc = ble_gap_adv_set_fields(&fields);
@@ -333,10 +339,10 @@ void ble_app_on_sync(void)
     }
 }
 
-void ble_host_task(void *param)
+static void ble_host_task(void *param)
 {
     nimble_port_run();
-    nimble_port_freertos_deinit(); 
+    nimble_port_freertos_deinit();
 }
 
 void app_main(void)
@@ -344,22 +350,16 @@ void app_main(void)
     esp_err_t status;
 
     status = nvs_flash_init();
-    if (status == ESP_OK) 
-    {
+    if (status == ESP_OK) {
         ESP_LOGI(LOG_TAG, "Flash Init");
-    }
-    else
-    {
+    } else {
         ESP_LOGE(LOG_TAG, "Flash Init ERR - %d", status);
     }
 
     status = nimble_port_init();
-    if (status == ESP_OK) 
-    {
+    if (status == ESP_OK) {
         ESP_LOGI(LOG_TAG, "Nimble Init");
-    }
-    else
-    {
+    } else {
         ESP_LOGE(LOG_TAG, "Nimble Init ERR - %d", status);
     }
 

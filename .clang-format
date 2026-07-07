@@ -1,0 +1,57 @@
+---
+# esp32_gatt_debug code style, derived from the existing codebase and
+# Documentation/Code Style.md in the Dev-Notes vault.
+BasedOnStyle: LLVM
+
+IndentWidth: 4
+UseTab: Never
+ColumnLimit: 100
+
+# Linux kernel style: Allman for function bodies, attached ("K&R")
+# everywhere else - functions break to a new line before '{', but
+# structs/enums/if/for/while/switch keep '{' on the same line.
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterControlStatement: false
+  AfterStruct: false
+  AfterEnum: false
+  AfterUnion: false
+  AfterNamespace: false
+  AfterExternBlock: false
+  BeforeElse: false
+  BeforeCatch: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+
+# One parameter/argument per line once a signature or call doesn't fit,
+# aligned under the first one rather than packed onto a single continuation
+# line (AllowAllArgumentsOnNextLine defaults true and overrides BinPack* for
+# calls specifically, so it needs to be turned off too).
+BinPackParameters: false
+BinPackArguments: false
+AllowAllParametersOfDeclarationOnNextLine: false
+AllowAllArgumentsOnNextLine: false
+
+PointerAlignment: Right
+SpaceBeforeParens: ControlStatements
+IndentCaseLabels: false
+
+# Column-aligned UUID/const declarations (see uuid_svc_*/uuid_chr_* block)
+# and macro value tables (see BLE_GATT_UUID_* block). Declarations are left
+# unaligned - Consecutive here also reaches into wrapped function parameter
+# lists and pads each param type to match the widest one, which is not what
+# we want for multi-line signatures.
+AlignConsecutiveAssignments: Consecutive
+AlignConsecutiveDeclarations: None
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments: true
+SpacesBeforeTrailingComments: 3
+
+SortIncludes: Never
+
+# Designated-initializer tables (GATT characteristic/service arrays) are
+# hand-laid-out one-brace-per-line for readability; clang-format's default
+# aggregate-initializer packing compacts them onto fewer, deeper-indented
+# lines, so those blocks are wrapped in clang-format off/on markers in the
+# source instead of fought here.
