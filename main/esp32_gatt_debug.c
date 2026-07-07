@@ -26,8 +26,8 @@
 
 // DECLARATION ------------------------
 
-static const char *DEVICE_TAG  = "H2_TAG";
-static const char *LOG_TAG     = "H2 Gatt Debug";
+static const char *DEVICE_TAG  = "GATT_TAG";
+static const char *LOG_TAG     = "Gatt Debug";
 static const char *LOG_TAG_GAP = "GAP Debug";
 
 // 16‑bit UUIDs
