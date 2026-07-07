@@ -4,5 +4,11 @@
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_INCL_SVC_DISCOVERY=y
-CONFIG_BT_NIMBLE_EXT_ADV=y
 CONFIG_BT_NIMBLE_DYNAMIC_SERVICE=y
+
+# Explicitly off: the app only calls the legacy (non-extended) advertising
+# API (ble_gap_adv_set_fields/ble_gap_adv_start). NimBLE compiles those out
+# to return BLE_HS_ENOTSUP when extended advertising is enabled, so this
+# must stay disabled unless the code is ported to the ble_gap_ext_adv_*
+# API. See GATT-1 in the project's Obsidian bug tracker.
+# CONFIG_BT_NIMBLE_EXT_ADV is not set
