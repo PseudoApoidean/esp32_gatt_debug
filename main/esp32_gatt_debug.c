@@ -43,8 +43,6 @@ static const ble_uuid16_t uuid_chr_custom_test1 = BLE_UUID16_INIT(BLE_GATT_UUID_
 static uint16_t s_gatt_value_handle;
 static uint16_t s_battery_level_handle;
 
-static bool s_gatts_started = false;
-
 static void ble_app_init(void);
 static void ble_app_on_sync(void);
 static void ble_host_task(void *param);
@@ -298,14 +296,21 @@ static void ble_app_on_sync(void)
 {
     ESP_LOGI(LOG_TAG, "SYNC callback fired — starting GATT and advertising");
 
-    if (!s_gatts_started) {
-        int rc = ble_gatts_start();
-        if (rc != 0) {
-            ESP_LOGE(LOG_TAG, "ble_gatts_start failed: %d", rc);
-            return;
-        }
-        s_gatts_started = true;
-    }
+    /* Deliberately does NOT call ble_gatts_start().
+     *
+     * The host already starts the GATT server itself, inside ble_hs_start(),
+     * before this callback runs. Calling it a second time re-runs
+     * ble_att_svr_start(), which frees and re-calloc's the attribute entry
+     * pool while ble_att_svr_list still points into it - so every registered
+     * attribute is left blank at its old address. That caused a NULL
+     * ha_uuid dereference in ble_uuid_cmp() (GATT-1's Guru Meditation panic)
+     * and, once that was worked around, an attribute table in which nothing
+     * matched, so clients discovered no services at all (GATT-2).
+     *
+     * None of ESP-IDF's NimBLE examples call ble_gatts_start(); the intended
+     * pattern is ble_gatts_count_cfg() + ble_gatts_add_svcs() at init, and a
+     * sync callback that only starts advertising.
+     */
 
     static struct ble_gap_adv_params adv_params = {0};
     adv_params.itvl_min                         = 0x20;
